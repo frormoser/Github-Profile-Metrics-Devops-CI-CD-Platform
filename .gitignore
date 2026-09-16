@@ -1,56 +1,14 @@
-# === Terraform ===
-.terraform/
-*.tfstate
-*.tfstate.*
-crash.log
-override.tf
-override.tf.json
-terraform.tfvars
-*.tfvars.json
-
-# Keep lock file (important for reproducibility)
-!.terraform.lock.hcl
-
-# === Ansible ===
-*.retry
-*.log
-inventory.ini  # si contiene credenciales, mejor ignorarlo
-
-# === Python App ===
+# Python
 __pycache__/
-*.pyc
-*.pyo
-*.pyd
-*.egg-info/
+*.py[cod]
+.pytest_cache/
 .venv/
 venv/
+test-results.xml
 
-# === Docker ===
-*.tar
-*.bak
+# Local environment
+.env
 
-# === Kubernetes / Helm ===
-*.kubeconfig
-*.tgz
-chart-*.tgz
-
-# === Jenkins ===
-secrets/
-workspace/
-
-# === System ===
-.DS_Store
-Thumbs.db
-
-# Local/dev artifacts
-dist/
-dist.zip
-tmp_response.html
-netlify.toml
-terraform/tfplan
-.pytest_cache/
+# Editors and OS
 .vscode/
-.idea/
-*.log
-__pycache__/
-
+.DS_Store

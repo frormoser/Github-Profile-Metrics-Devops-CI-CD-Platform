@@ -1,191 +1,81 @@
-# GitHub Profile Metrics
+# GitHub Profile Metrics — CI/CD lab
 
-This repository contains a small Flask-based demo that aggregates public GitHub
-profile metrics (followers, stars, repos, languages) and exposes a single-page
-dashboard. It's built and organized with DevOps best practices in mind so you
-can extend it and deploy using Docker, CI/CD, Helm, and Terraform (examples
-already included in the repo structure).
-   
-🌍 [**Live Demo on Netlify**](https://github-profile-metrics-devops.netlify.app/)  
+[![CI](https://github.com/frormoser/Github-Profile-Metrics-Devops-CI-CD-Platform/actions/workflows/ci.yml/badge.svg)](https://github.com/frormoser/Github-Profile-Metrics-Devops-CI-CD-Platform/actions/workflows/ci.yml)
 
-Key files
-- `app/src/app.py` — Flask backend (API + static server)
-- `app/src/static/` — Single-page dashboard (HTML/CSS/JS)
-- `app/Dockerfile` — Container image for the app
-- `.github/workflows/ci.yml` — CI workflow: install deps, run tests, build image
+> **Personal lab.** A small app used to practice the delivery cycle: tests,
+> container image, registry. Not a production service.
 
-<img width="929" height="1220" alt="image" src="https://github.com/user-attachments/assets/dad680b4-8c43-4b49-93ef-19414ca7b196" />
+Enter any public GitHub username and the dashboard shows followers, stars,
+forks, top repositories and language distribution.
 
-Architecture diagram (Mermaid)
+**Live demo:** https://github-profile-metrics-devops.netlify.app
+
+<img width="929" alt="Dashboard screenshot" src="https://github.com/user-attachments/assets/dad680b4-8c43-4b49-93ef-19414ca7b196" />
+
+## How it works
+
 ```mermaid
 flowchart LR
-  subgraph Dev
-    DevMachine[Developer Machine]
-    GitHub[GitHub Repo]
-  end
-
-  subgraph CI/CD
-    GH_Actions[GitHub Actions CI]
-    Jenkins[Jenkins - optional]
-    GHCR[Container Registry]
-  end
-
-  subgraph Infra
-    K8s[Kubernetes Cluster]
-    Argo[ArgoCD - optional]
-    S3[S3 artifacts]
-  end
-
-  DevMachine --> GitHub
-  GitHub --> GH_Actions
-  GH_Actions --> GHCR
-  GH_Actions --> Jenkins
-  GHCR --> K8s
-  Jenkins --> K8s
-  GitHub --> Argo
-  GH_Actions --> S3
-
-  K8s -->|serves| App[Flask App]
-  App -->|serves static| SPA[SPA static]
-  SPA -->|fetch| App
-  SPA -->|fallback| GitHub
+    push[git push] --> test[GitHub Actions<br/>pytest]
+    test --> build[Docker build<br/>Buildx + cache]
+    build -->|main only| ghcr[(GHCR<br/>tag = commit SHA)]
+    browser[Browser] --> app[Flask + Gunicorn<br/>/api/profile/&lt;user&gt;]
+    app --> gh[GitHub REST API]
 ```
 
-🏗️ Project Structure
-```
-cloud-cicd-platform/
-├── README.md                # Main documentation
-├── ansible/                 # Automation playbooks
-│   ├── inventory.ini        # Host inventory
-│   ├── jenkins.yml          # Provisions Jenkins
-│   └── kubernetes.yml       # Installs kubectl/helm on build agents
-├── app/                     # Core application
-│   ├── Dockerfile           # Container image definition
-│   ├── requirements.txt     # Python dependencies
-│   ├── src/
-│   │   ├── app.py           # Flask backend (API + static server)
-│   │   └── static/          # Frontend SPA
-│   │       ├── index.html   # UI entry point
-│   │       ├── app.js       # SPA logic
-│   │       └── styles.css   # Styling
-│   └── tests/
-│       └── test_app.py      # Unit tests
-├── argo/                    # GitOps manifests
-│   ├── application.yaml     # ArgoCD application definition
-│   └── project.yaml         # ArgoCD project configuration
-├── helm/                    # Helm chart for Kubernetes
-│   └── myapp/
-│       ├── Chart.yaml       # Chart metadata
-│       ├── values.yaml      # Default configuration values
-│       └── templates/       # Kubernetes manifests (parametrized)
-│           ├── deployment.yaml
-│           ├── service.yaml
-│           ├── ingress.yaml
-│           ├── role.yaml
-│           ├── rolebinding.yaml
-│           └── serviceaccount.yaml
-├── jenkins/
-│   └── Jenkinsfile          # Jenkins pipeline (build, push, deploy)
-└── terraform/               # Infrastructure as Code (AWS)
-    ├── main.tf              # Root configuration
-    ├── vpc.tf               # Networking (VPC, subnets)
-    ├── eks.tf               # EKS cluster
-    ├── ec2_jenkins.tf       # EC2 instance for Jenkins
-    ├── documentdb.tf        # Example DocumentDB resource
-    ├── s3.tf                # S3 bucket for artifacts
-    ├── variables.tf         # Input variables
-    ├── outputs.tf           # Outputs for reference
-    ├── versions.tf          # Required provider versions
-    └── tfplan               # Example Terraform plan
-```    
-Quick start (local)
-1. Build and run with Docker:
+- **Backend** (`app/src/app.py`): Flask exposes `/api/profile/<username>` and
+  `/healthz`. It aggregates GitHub data with a small in-memory cache and uses
+  `GITHUB_TOKEN` when present, to get a higher rate limit.
+- **Frontend** (`app/src/static/`): a static page with Chart.js. When the API is
+  not reachable, it calls the GitHub API directly from the browser. That is how
+  the Netlify demo works: Netlify only serves the static files.
 
-```powershell
-docker build -t gh-profile-demo -f app/Dockerfile app; 
-docker run -p 5000:5000 gh-profile-demo
+## Layout
+
+```
+app/
+  src/app.py               Flask API and static file server
+  src/static/              Dashboard (HTML, CSS, JS)
+  tests/                   pytest, GitHub API mocked
+  Dockerfile               Non-root, Gunicorn, healthcheck
+  requirements.txt
+.github/workflows/ci.yml   Test → build → push to GHCR on main
+jenkins/Jenkinsfile        The same pipeline written for Jenkins
 ```
 
-2. Open http://localhost:5000 and enter a GitHub username.
+## Run it
 
-Notes for production
-- Provide `GITHUB_TOKEN` as an environment variable to increase GitHub API
-  rate limits in CI or heavy usage. Example: `-e GITHUB_TOKEN=ghp_xxx`.
-- Swap the in-memory cache for Redis or memcached for horizontal scaling.
-- The `helm/` and `terraform/` folders contain starting points to deploy to
-  Kubernetes and AWS respectively; adapt them to your environment.
+```bash
+# Local, with Python 3.12
+pip install -r app/requirements.txt pytest
+pytest -q app/tests
+python app/src/app.py               # http://localhost:5000
 
-DevOps and CI
-- The included GitHub Actions workflow runs unit tests and builds a Docker
-  image. Extend it to push images to your registry or run additional checks.
+# Container
+docker build -t github-profile-metrics app
+docker run --rm -p 5000:5000 -e GITHUB_TOKEN=<optional> github-profile-metrics
 
-Infrastructure & CD (how the pieces fit together)
+# Published image
+docker run --rm -p 5000:5000 ghcr.io/frormoser/github-profile-metrics:latest
+```
 
-- Terraform (`terraform/`) contains example AWS resources: VPC, subnet, S3
-  artifacts bucket and an EC2 bootstrap for Jenkins. Use `terraform plan` and
-  `terraform apply` to provision the demo environment. The variables file sets
-  `Owner = "Federico Rormoser"` by default.
+## Decisions
 
-- Jenkins (`jenkins/Jenkinsfile`) demonstrates a CD pipeline that builds and
-  pushes an image to ECR and deploys to Kubernetes. The pipeline also contains
-  an optional Helm deploy block (commented) which is the recommended, more
-  declarative deployment path.
+| Decision | Why |
+|---|---|
+| Image tag = commit SHA | Any running image traces back to the exact commit. `latest` is only a convenience. |
+| Pull requests build but do not push | The registry only receives what reached `main`. |
+| Gunicorn, non-root user, healthcheck | Flask's dev server is not meant to serve traffic; a container should never run as root. |
+| GitHub API mocked in tests | Tests are fast and do not depend on rate limits or network. |
+| Jenkinsfile mirrors the workflow | Same stages in both tools, to compare them side by side. |
 
-- Helm chart (`helm/myapp`) packages the application for Kubernetes. The
-  `values.yaml` is configured to use `ghcr.io/frormoser/cloud-cicd-platform` by
-  default; override in CI with `--set image.repository=... --set image.tag=...`.
+## Next steps
 
-- Ansible (`ansible/`) contains small demo playbooks to provision Jenkins and
-  to install kubectl/helm on runner hosts. Use these to prepare build agents or
-  bastions that operate the cluster.
+- Deploy the image to a local Kubernetes cluster (kind) with plain manifests.
+- Add a vulnerability scan of the image in CI.
 
-- ArgoCD manifests (`argo/`) are provided as an optional GitOps reference. The
-  `application.yaml` points to `helm/myapp` in this repository and can be used
-  by ArgoCD to auto-sync the application into a cluster.
+## History
 
-
-Architecture overview 
-
-- Frontend (SPA): `app/src/static/` — Single-page dashboard that fetches
-  profile metrics. Designed to run either with the backend (preferred) or as
-  a static demo on Netlify using GitHub public API fallback.
-
-- Backend (API + static server): `app/src/app.py` — Flask app that aggregates
-  GitHub public metrics with token support and an in-memory TTL cache. It
-  serves the SPA for convenience and aids in rate-limited scenarios.
-
-- Containerization: `app/Dockerfile` — Produces a production-like container
-  image. Docker image used by CI and CD pipelines.
-
-- CI: `.github/workflows/ci.yml` — Runs tests and builds an image. Extend to
-  publish images to GHCR or ECR and trigger deployments.
-
-- CD options:
-  - Jenkins (`jenkins/Jenkinsfile`) — Demonstrates a traditional build/push/deploy flow to ECR + EKS.
-  - Helm (`helm/myapp`) — Chart for Kubernetes deployment; used by Jenkins or Argo.
-  - ArgoCD (`argo/`) — Optional GitOps manifests to automate sync from repo to cluster.
-
-- Infra: `terraform/` — Example AWS resources (VPC, S3, EC2 for Jenkins).
-
-Planned / Future improvements (explicitly documented)
-
-- Replace in-memory cache with Redis and add Helm values for Redis installation.
-- Add GitHub API mocking in tests to make CI fully offline-friendly.
-- Add a GitHub Actions job to build -> push to GHCR -> deploy with Helm to a dev cluster.
-- Add automated E2E smoke tests (Playwright) and vulnerability scanning in CI.
-
-
-
-# 👨‍💻 Author: 
-#  Federico Rormoser
-<p>
-  <a href="mailto:joelrormoser@gmail.com">
-    <img src="https://img.shields.io/badge/Email-D14836?style=for-the-badge&logo=gmail&logoColor=white" />
-  </a>
-  <a href="https://www.linkedin.com/in/federico-rormoser/">
-    <img src="https://img.shields.io/badge/LinkedIn-0A66C2?style=for-the-badge&logo=linkedin&logoColor=white" />
-  </a>
-  <a href="https://github.com/frormoser">
-    <img src="https://img.shields.io/badge/GitHub-181717?style=for-the-badge&logo=github&logoColor=white" />
-  </a>
-</p>  
+An earlier version included Terraform for EKS and DocumentDB, a Helm chart and
+ArgoCD manifests that were never deployed. They were removed so the repository
+only contains what runs and is tested.

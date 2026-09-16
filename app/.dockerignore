@@ -1,8 +1,5 @@
-__pycache__
+tests/
+__pycache__/
 *.pyc
-*.pyo
-*.pyd
-*.pytest_cache
-.env
-venv
-.git
+.pytest_cache/
+.venv/

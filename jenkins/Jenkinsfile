@@ -1,134 +1,56 @@
+// The same pipeline as .github/workflows/ci.yml, written for Jenkins, to
+// compare both tools. It needs an agent with Docker available.
+
 pipeline {
     agent any
 
-    environment {
-        // === Global Environment Variables ===
-        AWS_DEFAULT_REGION = 'us-east-1'
-        AWS_ACCOUNT_ID     = '123456789012'   // Replace with your AWS account ID
-        ECR_REPO_NAME      = 'cloud-cicd-platform'
-        IMAGE_TAG          = "build-${env.BUILD_NUMBER}"
-        K8S_DEPLOYMENT     = "myapp-deployment"
-        K8S_CONTAINER      = "myapp-container"
-        SLACK_CHANNEL      = "#cicd-alerts"
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '10'))
     }
 
-    options {
-        timestamps()              // Add timestamps to Jenkins console output
-        disableConcurrentBuilds() // Prevent concurrent builds on the same pipeline
-        buildDiscarder(logRotator(numToKeepStr: '10')) // Keep last 10 builds
+    environment {
+        IMAGE = 'github-profile-metrics'
     }
 
     stages {
-
-        stage('Checkout') {
-            steps {
-                echo '📥 Cloning repository...'
-                checkout scm
+        stage('Test') {
+            agent {
+                docker {
+                    image 'python:3.12-slim'
+                    reuseNode true
+                }
             }
-        }
-
-        stage('Run Unit Tests') {
             steps {
-                script {
-                    echo "🧪 Running unit tests..."
-                    // In demo environments pytest may not be installed on agents.
-                    // Run tests if available but do not fail the whole pipeline when
-                    // tests are missing; real CI should install dependencies.
-                    sh """
-                        cd app
-                        if command -v pytest >/dev/null 2>&1; then
-                          pytest --maxfail=1 --disable-warnings -q
-                        else
-                          echo 'pytest not found - skipping unit tests in demo Jenkins environment'
-                        fi
-                    """
+                sh '''
+                    python -m venv .venv
+                    . .venv/bin/activate
+                    pip install -r app/requirements.txt pytest
+                    pytest -q app/tests --junitxml=test-results.xml
+                '''
+            }
+            post {
+                always {
+                    junit 'test-results.xml'
                 }
             }
         }
 
-        stage('Build Docker Image') {
+        stage('Build image') {
             steps {
                 script {
-                    echo "🐳 Building Docker image..."
-                    sh """
-                        docker build -t ${ECR_REPO_NAME}:${IMAGE_TAG} ./app
-                    """
-                }
-            }
-        }
-
-        stage('Login to ECR') {
-            steps {
-                script {
-                    echo "🔐 Logging into Amazon ECR..."
-                    sh """
-                        aws ecr get-login-password --region ${AWS_DEFAULT_REGION} | \
-                        docker login --username AWS --password-stdin ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_DEFAULT_REGION}.amazonaws.com
-                    """
-                }
-            }
-        }
-
-        stage('Push Docker Image') {
-            steps {
-                script {
-                    echo "🚀 Tagging and pushing Docker image to ECR..."
-                    sh """
-                        docker tag ${ECR_REPO_NAME}:${IMAGE_TAG} ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_DEFAULT_REGION}.amazonaws.com/${ECR_REPO_NAME}:${IMAGE_TAG}
-                        docker push ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_DEFAULT_REGION}.amazonaws.com/${ECR_REPO_NAME}:${IMAGE_TAG}
-                    """
-                }
-            }
-        }
-
-        stage('Deploy to Kubernetes') {
-            steps {
-                script {
-                    echo "📦 Deploying application to Kubernetes..."
-                    try {
-                        // Option A: simple `kubectl set image` if you already have a Deployment
-                        sh """
-                            kubectl set image deployment/${K8S_DEPLOYMENT} ${K8S_CONTAINER}=${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_DEFAULT_REGION}.amazonaws.com/${ECR_REPO_NAME}:${IMAGE_TAG} --record
-                            kubectl rollout status deployment/${K8S_DEPLOYMENT} --timeout=120s
-                        """
-                        // Option B: (recommended) Deploy via Helm for declarative deployments.
-                        // Uncomment and adjust the next block to perform a Helm upgrade/install
-                        // using the provided chart in `helm/myapp`.
-                        //
-                        // withCredentials([string(credentialsId: 'EKS_KUBECONFIG', variable: 'KUBECONFIG_CONTENT')]) {
-                        //   sh 'echo "$KUBECONFIG_CONTENT" > kubeconfig && export KUBECONFIG=$PWD/kubeconfig'
-                        //   sh "helm upgrade --install ${ECR_REPO_NAME} helm/myapp --set image.repository=${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_DEFAULT_REGION}.amazonaws.com/${ECR_REPO_NAME},image.tag=${IMAGE_TAG}"
-                        // }
-                        echo "✅ Deployment succeeded!"
-                    } catch (err) {
-                        echo "❌ Deployment failed! Rolling back..."
-                        sh "kubectl rollout undo deployment/${K8S_DEPLOYMENT}"
-                        error("Deployment failed and was rolled back.")
-                    }
+                    // Short commit SHA as tag, like the GitHub Actions workflow.
+                    def tag = sh(returnStdout: true, script: 'git rev-parse --short HEAD').trim()
+                    sh "docker build -t ${IMAGE}:${tag} app"
                 }
             }
         }
     }
 
     post {
-        success {
-            echo '✅ Pipeline completed successfully.'
-            slackSend(channel: "${SLACK_CHANNEL}", message: "✅ Build #${env.BUILD_NUMBER} succeeded!", color: 'good')
-            mail to: 'devops-team@example.com',
-                 subject: "✅ Jenkins Build Success: #${env.BUILD_NUMBER}",
-                 body: "The Jenkins pipeline completed successfully.\nProject: ${ECR_REPO_NAME}\nBuild: #${env.BUILD_NUMBER}\n"
-        }
-        failure {
-            echo '❌ Pipeline failed. Please check the logs.'
-            slackSend(channel: "${SLACK_CHANNEL}", message: "❌ Build #${env.BUILD_NUMBER} failed!", color: 'danger')
-            mail to: 'devops-team@example.com',
-                 subject: "❌ Jenkins Build Failed: #${env.BUILD_NUMBER}",
-                 body: "The Jenkins pipeline failed.\nProject: ${ECR_REPO_NAME}\nBuild: #${env.BUILD_NUMBER}\nPlease check Jenkins logs."
-        }
-        always {
-            echo '🧹 Cleaning workspace and Docker cache...'
-            cleanWs()
-            sh 'docker system prune -af || true'
+        cleanup {
+            sh 'rm -rf .venv test-results.xml'
         }
     }
 }

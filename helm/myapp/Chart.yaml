@@ -1,6 +1,0 @@
-apiVersion: v2
-name: cloud-cicd-platform
-description: Helm chart for deploying the Cloud CI/CD demo platform (Flask app)
-type: application
-version: 0.1.0
-appVersion: "1.0.0"

@@ -20,6 +20,7 @@ import os
 import requests
 import time
 from collections import Counter
+from datetime import datetime, timedelta, timezone
 from typing import Dict, Any, Optional
 
 # Basic configuration
@@ -119,8 +120,6 @@ def aggregate_github_profile(username: str) -> Dict[str, Any]:
     # Sort repos by most recently updated/pushed (newest first) so the UI
     # shows recent work at the top. Use pushed_at when available, otherwise
     # fall back to updated_at.
-    from datetime import datetime
-
     def repo_time_key(r):
         t = r.get("pushed_at") or r.get("updated_at")
         try:
@@ -145,10 +144,9 @@ def aggregate_github_profile(username: str) -> Dict[str, Any]:
             lang = lang.strip() or "Unknown"
         languages[lang] += 1
 
-    # Recent activity: count repos pushed in last 90 days
-    from datetime import datetime, timedelta
-
-    now = datetime.utcnow()
+    # Recent activity: count repos pushed in last 90 days.
+    # GitHub timestamps are UTC; they are parsed as naive UTC datetimes below.
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
     recent_cutoff = now - timedelta(days=90)
     recent_updates = 0
     for r in repos:
@@ -217,5 +215,5 @@ def api_profile(username):
 
 
 if __name__ == "__main__":
-    # Do not enable debug mode here; the Dockerfile runs the module directly.
+    # Local development only. The container runs the app with Gunicorn.
     app.run(host="0.0.0.0", port=int(os.getenv("PORT", "5000")), debug=False)
