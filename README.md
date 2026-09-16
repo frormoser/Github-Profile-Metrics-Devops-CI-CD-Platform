@@ -6,11 +6,12 @@
 > container image, registry. Not a production service.
 
 Enter any public GitHub username and the dashboard shows followers, stars,
-forks, top repositories and language distribution.
+forks, recently active repositories, top repositories and languages. Links are
+shareable: `?u=<username>` opens that profile directly.
 
 **Live demo:** https://github-profile-metrics-devops.netlify.app
 
-<img width="929" alt="Dashboard screenshot" src="https://github.com/user-attachments/assets/dad680b4-8c43-4b49-93ef-19414ca7b196" />
+![Dashboard](docs/dashboard.png)
 
 ## How it works
 

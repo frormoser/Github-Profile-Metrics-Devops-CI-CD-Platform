@@ -164,6 +164,9 @@ def aggregate_github_profile(username: str) -> Dict[str, Any]:
         "username": user.get("login"),
         "name": user.get("name"),
         "bio": user.get("bio"),
+        "location": user.get("location"),
+        "company": user.get("company"),
+        "created_at": user.get("created_at"),
     # Provide a fallback avatar so the UI always has an image to render
     "avatar_url": user.get("avatar_url") or "https://avatars.githubusercontent.com/u/9919?s=200&v=4",
         "html_url": user.get("html_url"),
@@ -180,6 +183,8 @@ def aggregate_github_profile(username: str) -> Dict[str, Any]:
                 "stars": r.get("stargazers_count", 0),
                 "forks": r.get("forks_count", 0),
                 "language": r.get("language"),
+                "description": r.get("description"),
+                "pushed_at": r.get("pushed_at"),
             }
             for r in top_repos
         ],
