@@ -2,7 +2,7 @@
 // the public demo, it asks GitHub directly and builds the same answer.
 
 const GITHUB = "https://api.github.com"
-const DEFAULT_USER = "kelseyhightower"
+const DEFAULT_USER = "docker"
 const DAY = 86_400_000
 
 const $ = (id) => document.getElementById(id)
@@ -123,10 +123,10 @@ function render(profile) {
   )
   if (!profile.top_repos.length) $("repos").append(element("li", { textContent: "No public repositories yet." }))
 
-  tower(profile.languages)
   const section = $("profile")
   section.hidden = false
   section.classList.remove("in")
+  tower(profile.languages)
   void section.offsetWidth // restarts the entrance
   section.classList.add("in")
 }
@@ -177,11 +177,12 @@ function tower(languages) {
     z = top + gap
   }
 
-  const height = z + 2 * half
   const label = shown.map(([name, count]) => `${name}: ${count}`).join(", ")
-  $("tower").replaceChildren(
-    svg("svg", { viewBox: `-82 ${-(z + half - gap + 2)} 300 ${height}`, role: "img", "aria-label": label }, ...layers)
-  )
+  const drawing = svg("svg", { role: "img", "aria-label": label }, ...layers)
+  $("tower").replaceChildren(drawing)
+  // Fits the longest name, which can be as long as "Open Policy Agent"
+  const { x, y, width, height } = drawing.getBBox()
+  drawing.setAttribute("viewBox", `${x - 2} ${y - 2} ${Math.max(width + 4, 300)} ${height + 4}`)
 }
 
 // ---------- Search ----------
