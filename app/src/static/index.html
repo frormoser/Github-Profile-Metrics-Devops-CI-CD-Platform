@@ -4,86 +4,99 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>GitHub Profile Metrics</title>
-    <meta name="description" content="Type any public GitHub username and see followers, stars, top repositories and languages at a glance. A personal CI/CD lab by Federico Rormoser." />
+    <meta name="description" content="Followers, stars, repositories and languages of any public GitHub profile. A personal CI/CD lab by Federico Joel Rormoser." />
+    <meta name="theme-color" content="#0c2f39" />
+    <meta property="og:title" content="GitHub Profile Metrics" />
+    <meta property="og:description" content="A personal CI/CD lab: one image goes through dev, QA and staging, and waits for approval before production." />
+    <meta property="og:image" content="https://github-profile-metrics-devops.netlify.app/share.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="fonts/rail-sans.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link rel="stylesheet" href="styles.css" />
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" defer></script>
-    <script src="app.js" defer></script>
+    <script type="module" src="app.js"></script>
   </head>
   <body>
-    <div class="glow glow-a" aria-hidden="true"></div>
-    <div class="glow glow-b" aria-hidden="true"></div>
+    <header class="top">
+      <div class="wrap bar">
+        <a class="name" href="./">
+          <img src="favicon.svg" width="26" height="26" alt="" />
+          GitHub Profile Metrics
+        </a>
+        <nav aria-label="Project">
+          <a href="https://github.com/frormoser/Github-Profile-Metrics-Devops-CI-CD-Platform">Code</a>
+          <a href="https://github.com/frormoser/Github-Profile-Metrics-Devops-CI-CD-Platform/actions">Pipeline</a>
+          <a href="https://federicorormoser.netlify.app/">Portfolio</a>
+        </nav>
+      </div>
+    </header>
 
-    <main class="container">
-      <header class="hero">
-        <span class="tag">Personal lab · CI/CD</span>
-        <h1>GitHub Profile Metrics</h1>
-        <p class="subtitle">Type any public GitHub username and get the numbers people look for first.</p>
-
-        <form id="search" class="search" autocomplete="off">
-          <label class="field">
-            <span class="at" aria-hidden="true">@</span>
-            <input id="username" name="username" aria-label="GitHub username" spellcheck="false" />
-          </label>
-          <button type="submit" id="fetch">
-            <span class="btn-text">Show metrics</span>
-            <span class="spinner" aria-hidden="true"></span>
-          </button>
-        </form>
-
-        <div class="examples">
-          <span>Try</span>
-          <button type="button" class="chip" data-user="torvalds">torvalds</button>
-          <button type="button" class="chip" data-user="gaearon">gaearon</button>
-          <button type="button" class="chip" data-user="kelseyhightower">kelseyhightower</button>
-          <button type="button" class="chip" data-user="frormoser">frormoser</button>
+    <main class="wrap">
+      <section class="ask">
+        <div>
+          <h1>Any GitHub profile,<br /> in numbers</h1>
+          <form id="search" autocomplete="off">
+            <label for="username">GitHub username</label>
+            <div class="row">
+              <input id="username" name="u" required maxlength="39" spellcheck="false" autocapitalize="none" placeholder="octocat" />
+              <button class="main" type="submit">Show</button>
+            </div>
+          </form>
+          <p class="try">
+            Try
+            <button type="button" data-user="torvalds">torvalds</button>
+            <button type="button" data-user="gaearon">gaearon</button>
+            <button type="button" data-user="kelseyhightower">kelseyhightower</button>
+          </p>
+          <p id="status" role="status"></p>
         </div>
-
-        <p id="status" class="status" role="status" aria-live="polite"></p>
-      </header>
-
-      <section id="profile" class="profile" hidden>
-        <article class="card person">
-          <div class="avatar-ring"><img id="avatar" alt="" width="132" height="132" /></div>
-          <h2 id="name"></h2>
-          <a id="login" class="login" target="_blank" rel="noopener"></a>
-          <p id="bio" class="bio"></p>
-          <ul class="facts">
-            <li id="location" hidden></li>
-            <li id="company" hidden></li>
-            <li id="since" hidden></li>
-          </ul>
-        </article>
-
-        <div class="stack">
-          <div class="metrics">
-            <div class="card metric"><span class="value" data-metric="followers">0</span><span class="label">Followers</span></div>
-            <div class="card metric"><span class="value" data-metric="following">0</span><span class="label">Following</span></div>
-            <div class="card metric"><span class="value" data-metric="public_repos">0</span><span class="label">Public repos</span></div>
-            <div class="card metric accent"><span class="value" data-metric="total_stars">0</span><span class="label">Total stars</span></div>
-            <div class="card metric"><span class="value" data-metric="total_forks">0</span><span class="label">Total forks</span></div>
-            <div class="card metric"><span class="value" data-metric="recent_repo_updates_90d">0</span><span class="label">Repos active in 90 days</span></div>
-          </div>
-
-          <div class="card">
-            <h3>Top repositories <small>by stars</small></h3>
-            <ul id="top-repos" class="repos"></ul>
-          </div>
-
-          <div class="card">
-            <h3>Languages <small>by number of repositories</small></h3>
-            <div class="chart-wrap"><canvas id="langChart" aria-label="Languages chart" role="img"></canvas></div>
-          </div>
-        </div>
+        <figure>
+          <img src="pipeline.svg" width="1030" height="429" alt="Delivery line: commit, build, dev, QA, staging and production" />
+          <figcaption>
+            One image goes through dev, QA and staging, and waits for approval before production.
+            <span id="version"></span>
+          </figcaption>
+        </figure>
       </section>
 
-      <footer class="footer">
-        <p>Only public data from the GitHub REST API. Without the backend, the page queries GitHub directly, limited to 60 requests per hour per visitor.</p>
-        <p class="credit">
-          Built by <a href="https://federicorormoser.netlify.app/" target="_blank" rel="noopener">Federico Rormoser</a>
-          · <a href="https://github.com/frormoser/Github-Profile-Metrics-Devops-CI-CD-Platform" target="_blank" rel="noopener">Source code</a>
-          · <a href="https://www.linkedin.com/in/federico-rormoser/" target="_blank" rel="noopener">LinkedIn</a>
-        </p>
-      </footer>
+      <section id="profile" class="profile" aria-label="Profile" hidden>
+        <div class="person">
+          <img id="avatar" width="104" height="104" alt="" />
+          <div>
+            <h2 id="name"></h2>
+            <p class="facts"><a id="login"></a><span id="facts"></span></p>
+            <p id="bio"></p>
+          </div>
+        </div>
+
+        <dl class="numbers">
+          <div><dt>Followers</dt><dd data-number="followers"></dd></div>
+          <div><dt>Public repositories</dt><dd data-number="public_repos"></dd></div>
+          <div><dt>Stars</dt><dd data-number="stars"></dd></div>
+          <div><dt>Forks</dt><dd data-number="forks"></dd></div>
+          <div><dt>Active in 90 days</dt><dd data-number="active_repos"></dd></div>
+        </dl>
+
+        <div class="columns">
+          <section aria-labelledby="repos-title">
+            <h3 id="repos-title">Most starred repositories</h3>
+            <ul id="repos"></ul>
+          </section>
+          <section aria-labelledby="languages-title">
+            <h3 id="languages-title">Languages, by repositories</h3>
+            <div id="tower"></div>
+          </section>
+        </div>
+      </section>
     </main>
+
+    <footer>
+      <div class="wrap">
+        <p>
+          Personal lab by <a href="https://federicorormoser.netlify.app/">Federico Joel Rormoser</a>. Only public data
+          from the GitHub API, up to 100 repositories per profile.
+        </p>
+      </div>
+    </footer>
   </body>
 </html>

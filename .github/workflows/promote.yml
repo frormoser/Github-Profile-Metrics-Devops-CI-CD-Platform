@@ -1,0 +1,61 @@
+# One environment: tests the image with that environment's configuration and, if
+# it passes, moves the environment's tag to it. Running this job again from an
+# older run is a rollback.
+name: Promote
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        required: true
+        type: string
+      digest:
+        description: The image to promote, as sha256:...
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: ${{ inputs.environment }}
+      url: https://github.com/${{ github.repository }}/pkgs/container/github-profile-metrics
+    permissions:
+      contents: read
+      packages: write
+      attestations: read
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/github-profile-metrics
+      DIGEST: ${{ inputs.digest }}
+      ENVIRONMENT: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Verify that this repository built the image
+        run: gh attestation verify "oci://$IMAGE@$DIGEST" --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Test it with this environment's configuration
+        run: |
+          pip install --quiet --require-hashes -r app/requirements-dev.txt
+          scripts/check-image.sh "$IMAGE@$DIGEST" "$ENVIRONMENT" "$GITHUB_SHA"
+
+      - name: Move the environment to this image
+        run: docker buildx imagetools create --tag "$IMAGE:$ENVIRONMENT" "$IMAGE@$DIGEST"
