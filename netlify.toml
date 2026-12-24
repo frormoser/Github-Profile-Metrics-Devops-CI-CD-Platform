@@ -1,0 +1,17 @@
+# The public demo: only the page, without the container.
+[build]
+  publish = "app/src/static"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Content-Security-Policy = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' https://avatars.githubusercontent.com; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    X-Content-Type-Options = "nosniff"
+
+# The page asks for it to know if there is a container behind. Here there is none,
+# and this answer keeps a 404 out of the console.
+[[redirects]]
+  from = "/healthz"
+  to = "/index.html"
+  status = 200

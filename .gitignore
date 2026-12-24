@@ -1,14 +1,6 @@
-# Python
 __pycache__/
-*.py[cod]
 .pytest_cache/
+.ruff_cache/
 .venv/
-venv/
-test-results.xml
-
-# Local environment
 .env
-
-# Editors and OS
-.vscode/
-.DS_Store
+test-results.xml

@@ -1,75 +1,53 @@
-// GitHub Profile Metrics — frontend.
-//
-// Talks to the Flask API when it is available (/api/profile/<user>). When the
-// page is served as static files (the Netlify demo), it calls the GitHub REST
-// API directly and builds the same response shape, so rendering is identical.
+// Asks the API of the container. When only these files are being served, as in
+// the public demo, it asks GitHub directly and builds the same answer.
 
-const $ = (selector) => document.querySelector(selector);
+const GITHUB = "https://api.github.com"
+const DEFAULT_USER = "kelseyhightower"
+const DAY = 86_400_000
 
-const DEFAULT_USER = "kelseyhightower";
-const EXAMPLES = ["torvalds", "gaearon", "kelseyhightower", "frormoser"];
-const USERNAME_RE = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i;
-const GITHUB_API = "https://api.github.com";
-
-const LANGUAGE_COLORS = {
-  JavaScript: "#f1e05a", TypeScript: "#3178c6", Python: "#3572A5", Go: "#00ADD8",
-  Rust: "#dea584", Java: "#b07219", C: "#555555", "C++": "#f34b7d", "C#": "#178600",
-  HCL: "#844FBA", Shell: "#89e051", Ruby: "#701516", PHP: "#4F5D95", HTML: "#e34c26",
-  CSS: "#563d7c", Dockerfile: "#384d54", Kotlin: "#A97BFF", Swift: "#F05138",
-};
-const FALLBACK_PALETTE = ["#22d3ee", "#fb923c", "#a78bfa", "#34d399", "#f472b6", "#facc15", "#60a5fa", "#f87171"];
-
-const numberFormat = new Intl.NumberFormat("en");
-// Not on window: the canvas id already creates a global with that name.
-let languageChart = null;
-const relativeTime = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+const $ = (id) => document.getElementById(id)
+const number = new Intl.NumberFormat("en")
+const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 })
+const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" })
 
 // ---------- Data ----------
 
-class LookupError extends Error {
-  constructor(message, status) {
-    super(message);
-    this.status = status;
-  }
+class LookupError extends Error {}
+
+const MESSAGES = {
+  400: "That is not a valid GitHub username.",
+  403: "GitHub allows 60 requests per hour without signing in, and they ran out. Try again later.",
+  404: "There is no GitHub user with that name.",
+  429: "GitHub asks for a pause. Try again in a few minutes.",
+  503: "GitHub's request limit was reached. Try again in a few minutes.",
 }
 
-async function fetchFromBackend(username) {
-  // file:// has no backend at all.
-  if (location.protocol === "file:") return null;
-  try {
-    const res = await fetch(`/api/profile/${encodeURIComponent(username)}`);
-    const isJson = (res.headers.get("content-type") || "").includes("application/json");
-    // Static hosting answers 404 or an HTML page: fall back to GitHub.
-    if (!isJson) return null;
-    const body = await res.json();
-    if (!body.ok) throw new LookupError(body.error || "Request failed", body.status || res.status);
-    return body.profile;
-  } catch (err) {
-    if (err instanceof LookupError) throw err;
-    return null;
-  }
+async function json(url) {
+  const response = await fetch(url)
+  if (!response.ok) throw new LookupError(MESSAGES[response.status] ?? "GitHub did not answer. Try again.")
+  return response.json()
 }
 
-async function githubGet(path) {
-  const res = await fetch(`${GITHUB_API}${path}`, { headers: { Accept: "application/vnd.github+json" } });
-  if (!res.ok) throw new LookupError(`GitHub answered ${res.status}`, res.status);
-  return res.json();
+// The container says which commit it runs. A static server has no /healthz.
+const container = fetch("healthz")
+  .then((r) => (r.ok && r.headers.get("content-type")?.includes("json") ? r.json() : null))
+  .catch(() => null)
+
+async function load(username) {
+  const name = encodeURIComponent(username)
+  if (await container) return (await json(`api/profile/${name}`)).profile
+  const [user, repos] = await Promise.all([
+    json(`${GITHUB}/users/${name}`),
+    json(`${GITHUB}/users/${name}/repos?per_page=100&sort=pushed`),
+  ])
+  return summarize(user, repos)
 }
 
-async function fetchFromGitHub(username) {
-  const user = await githubGet(`/users/${encodeURIComponent(username)}`);
-  const repos = await githubGet(`/users/${encodeURIComponent(username)}/repos?per_page=100&sort=pushed`);
-
-  const cutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;
-  const languages = {};
-  for (const repo of repos) {
-    const lang = repo.language || "Unknown";
-    languages[lang] = (languages[lang] || 0) + 1;
-  }
-
-  const byStars = [...repos].sort((a, b) =>
-    b.stargazers_count - a.stargazers_count || new Date(b.pushed_at) - new Date(a.pushed_at)
-  );
+// The same as summarize() in github.py
+function summarize(user, repos) {
+  const sum = (key) => repos.reduce((total, repo) => total + repo[key], 0)
+  const languages = {}
+  for (const { language } of repos) if (language) languages[language] = (languages[language] ?? 0) + 1
 
   return {
     username: user.login,
@@ -77,257 +55,183 @@ async function fetchFromGitHub(username) {
     bio: user.bio,
     location: user.location,
     company: user.company,
-    created_at: user.created_at,
+    since: user.created_at.slice(0, 4),
     avatar_url: user.avatar_url,
-    html_url: user.html_url,
+    url: user.html_url,
     followers: user.followers,
-    following: user.following,
     public_repos: user.public_repos,
-    total_stars: repos.reduce((sum, r) => sum + r.stargazers_count, 0),
-    total_forks: repos.reduce((sum, r) => sum + r.forks_count, 0),
-    recent_repo_updates_90d: repos.filter((r) => r.pushed_at && Date.parse(r.pushed_at) > cutoff).length,
-    languages,
-    top_repos: byStars.slice(0, 6).map((r) => ({
-      name: r.name,
-      html_url: r.html_url,
-      stars: r.stargazers_count,
-      forks: r.forks_count,
-      language: r.language,
-      description: r.description,
-      pushed_at: r.pushed_at,
-    })),
-  };
+    stars: sum("stargazers_count"),
+    forks: sum("forks_count"),
+    active_repos: repos.filter((r) => r.pushed_at && Date.now() - Date.parse(r.pushed_at) <= 90 * DAY).length,
+    languages: Object.fromEntries(Object.entries(languages).sort((a, b) => b[1] - a[1])),
+    top_repos: [...repos]
+      .sort((a, b) => b.stargazers_count - a.stargazers_count || (b.pushed_at ?? "").localeCompare(a.pushed_at ?? ""))
+      .slice(0, 5)
+      .map((r) => ({
+        name: r.name,
+        description: r.description,
+        language: r.language,
+        stars: r.stargazers_count,
+        pushed_at: r.pushed_at,
+        url: r.html_url,
+      })),
+  }
 }
 
-async function loadProfile(username) {
-  return (await fetchFromBackend(username)) || fetchFromGitHub(username);
+// ---------- Page ----------
+
+function element(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props)
+  node.append(...children.filter(Boolean))
+  return node
 }
 
-// ---------- Rendering ----------
-
-function animateCount(el, target) {
-  const duration = 900;
-  const start = performance.now();
-  const step = (now) => {
-    const t = Math.min(1, (now - start) / duration);
-    const eased = 1 - Math.pow(1 - t, 3);
-    el.textContent = numberFormat.format(Math.round(target * eased));
-    if (t < 1) requestAnimationFrame(step);
-  };
-  // Final value first, so the number is right even if animation frames never run.
-  el.textContent = numberFormat.format(target);
-  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) requestAnimationFrame(step);
+function ago(iso) {
+  const days = Math.round((Date.parse(iso) - Date.now()) / DAY)
+  if (days > -45) return relative.format(days, "day")
+  if (days > -365) return relative.format(Math.round(days / 30.4), "month")
+  return relative.format(Math.round(days / 365.25), "year")
 }
 
-function timeAgo(iso) {
-  if (!iso) return "";
-  const days = Math.round((Date.parse(iso) - Date.now()) / 86_400_000);
-  if (Math.abs(days) < 30) return relativeTime.format(days, "day");
-  if (Math.abs(days) < 365) return relativeTime.format(Math.round(days / 30), "month");
-  return relativeTime.format(Math.round(days / 365), "year");
-}
+function render(profile) {
+  $("avatar").src = profile.avatar_url
+  $("name").textContent = profile.name || profile.username
+  $("login").textContent = `@${profile.username}`
+  $("login").href = profile.url
+  $("bio").textContent = profile.bio ?? ""
+  $("facts").textContent = [profile.company, profile.location, `on GitHub since ${profile.since}`].filter(Boolean).join(", ")
 
-function setFact(id, text) {
-  const el = document.getElementById(id);
-  el.hidden = !text;
-  el.textContent = text || "";
-}
-
-function languageColor(lang, index) {
-  return LANGUAGE_COLORS[lang] || FALLBACK_PALETTE[index % FALLBACK_PALETTE.length];
-}
-
-function renderRepos(repos) {
-  const list = $("#top-repos");
-  list.replaceChildren();
-  if (!repos.length) {
-    const empty = document.createElement("li");
-    empty.className = "empty";
-    empty.textContent = "No public repositories yet.";
-    list.append(empty);
-    return;
+  for (const dd of document.querySelectorAll("[data-number]")) {
+    const value = profile[dd.dataset.number]
+    dd.textContent = value < 10_000 ? number.format(value) : compact.format(value)
   }
 
-  repos.forEach((repo, i) => {
-    const li = document.createElement("li");
-    const link = document.createElement("a");
-    link.className = "repo";
-    link.href = repo.html_url;
-    link.target = "_blank";
-    link.rel = "noopener";
+  $("repos").replaceChildren(
+    ...profile.top_repos.map((repo) =>
+      element(
+        "li",
+        {},
+        element("a", { href: repo.url, textContent: repo.name }),
+        element("span", { className: "stars", textContent: `${number.format(repo.stars)} ${repo.stars === 1 ? "star" : "stars"}` }),
+        repo.description && element("p", { textContent: repo.description }),
+        element("p", {
+          className: "meta",
+          textContent: [repo.language, repo.pushed_at && `updated ${ago(repo.pushed_at)}`].filter(Boolean).join(", "),
+        })
+      )
+    )
+  )
+  if (!profile.top_repos.length) $("repos").append(element("li", { textContent: "No public repositories yet." }))
 
-    const title = document.createElement("strong");
-    title.textContent = repo.name;
-    link.append(title);
-
-    if (repo.description) {
-      const desc = document.createElement("p");
-      desc.textContent = repo.description;
-      link.append(desc);
-    }
-
-    const meta = document.createElement("div");
-    meta.className = "meta";
-    if (repo.language) {
-      const lang = document.createElement("span");
-      const dot = document.createElement("span");
-      dot.className = "dot";
-      dot.style.background = languageColor(repo.language, i);
-      lang.append(dot, repo.language);
-      meta.append(lang);
-    }
-    const stars = document.createElement("span");
-    stars.textContent = `★ ${numberFormat.format(repo.stars || 0)}`;
-    meta.append(stars);
-    if (repo.pushed_at) {
-      const updated = document.createElement("span");
-      updated.textContent = `updated ${timeAgo(repo.pushed_at)}`;
-      meta.append(updated);
-    }
-    link.append(meta);
-    li.append(link);
-    list.append(li);
-  });
+  tower(profile.languages)
+  const section = $("profile")
+  section.hidden = false
+  section.classList.remove("in")
+  void section.offsetWidth // restarts the entrance
+  section.classList.add("in")
 }
 
-function renderLanguages(languages) {
-  const entries = Object.entries(languages).sort((a, b) => b[1] - a[1]);
-  const top = entries.slice(0, 7);
-  const rest = entries.slice(7).reduce((sum, [, n]) => sum + n, 0);
-  if (rest) top.push(["Other", rest]);
+// ---------- Languages, as a stack of layers: the thicker, the more repositories ----------
 
-  const canvas = $("#langChart");
-  languageChart?.destroy();
-  languageChart = null;
-  // Chart.js comes from a CDN; the rest of the page works without it.
-  if (typeof Chart === "undefined" || !top.length) return;
+const TONES = ["orange", "teal", "bone", "deep"]
+const COS = Math.cos(Math.PI / 6)
+const project = (x, y, z) => `${((x - y) * COS).toFixed(1)},${((x + y) / 2 - z).toFixed(1)}`
 
-  languageChart = new Chart(canvas, {
-    type: "doughnut",
-    data: {
-      labels: top.map(([lang]) => lang),
-      datasets: [{
-        data: top.map(([, n]) => n),
-        backgroundColor: top.map(([lang], i) => languageColor(lang, i)),
-        borderColor: "#07111f",
-        borderWidth: 3,
-      }],
-    },
-    options: {
-      maintainAspectRatio: false,
-      cutout: "62%",
-      plugins: {
-        legend: {
-          position: innerWidth < 560 ? "bottom" : "right",
-          labels: { color: "#cbd5e1", boxWidth: 12, padding: 14 },
-        },
-      },
-    },
-  });
+function svg(tag, attributes, ...children) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag)
+  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value)
+  node.append(...children)
+  return node
 }
 
-function renderProfile(p) {
-  $("#avatar").src = p.avatar_url;
-  $("#avatar").alt = `${p.username} avatar`;
-  $("#name").textContent = p.name || p.username;
-  $("#login").textContent = `@${p.username}`;
-  $("#login").href = p.html_url;
-  $("#bio").textContent = p.bio || "";
-  setFact("location", p.location && `📍 ${p.location}`);
-  setFact("company", p.company && `🏢 ${p.company}`);
-  setFact("since", p.created_at && `On GitHub since ${new Date(p.created_at).getFullYear()}`);
+function tower(languages) {
+  const entries = Object.entries(languages)
+  const shown = entries.slice(0, 6)
+  const others = entries.slice(6).reduce((total, [, count]) => total + count, 0)
+  if (others) shown.push(["Other", others])
+  if (!shown.length) return $("tower").replaceChildren(element("p", { textContent: "GitHub detected no languages." }))
 
-  document.querySelectorAll("[data-metric]").forEach((el) => {
-    animateCount(el, Number(p[el.dataset.metric]) || 0);
-  });
-
-  renderRepos(p.top_repos || []);
-
-  const section = $("#profile");
-  section.hidden = false;
-  section.classList.remove("is-visible");
-  void section.offsetWidth; // restart the entrance animation
-  section.classList.add("is-visible");
-
-  renderLanguages(p.languages || {});
-}
-
-// ---------- Interaction ----------
-
-function setStatus(message, isError = false) {
-  const status = $("#status");
-  status.textContent = message;
-  status.classList.toggle("is-error", isError);
-}
-
-function setLoading(isLoading) {
-  $("#fetch").disabled = isLoading;
-  $("#fetch").classList.toggle("is-loading", isLoading);
-}
-
-async function show(username) {
-  username = username.trim().replace(/^@/, "");
-  if (!USERNAME_RE.test(username)) {
-    setStatus("That doesn't look like a GitHub username.", true);
-    return;
+  const total = shown.reduce((sum, [, count]) => sum + count, 0)
+  const half = 46
+  const gap = 8
+  let z = 0
+  const layers = []
+  // From the bottom up: the most used language ends on top
+  for (const [index, [name, count]] of [...shown.entries()].reverse()) {
+    const height = 12 + (count / total) * 78
+    const [low, top] = [z, z + height]
+    const middle = (low + top) / 2
+    const [px, py] = project(half, -half, middle).split(",").map(Number)
+    layers.push(
+      svg(
+        "g",
+        { class: `layer ${index < 4 && name !== "Other" ? TONES[index] : "deep"}` },
+        svg("polygon", { class: "left", points: [project(-half, half, low), project(half, half, low), project(half, half, top), project(-half, half, top)].join(" ") }),
+        svg("polygon", { class: "right", points: [project(half, -half, low), project(half, half, low), project(half, half, top), project(half, -half, top)].join(" ") }),
+        svg("polygon", { class: "face", points: [project(-half, -half, top), project(half, -half, top), project(half, half, top), project(-half, half, top)].join(" ") }),
+        svg("line", { x1: px + 8, x2: px + 24, y1: py, y2: py }),
+        svg("text", { x: px + 32, y: py, dy: "0.34em" }, name, svg("tspan", { dx: "8" }, `${count}`))
+      )
+    )
+    layers.at(-1).style.setProperty("--k", layers.length - 1)
+    z = top + gap
   }
 
-  document.querySelectorAll(".chip").forEach((chip) =>
-    chip.classList.toggle("is-active", chip.dataset.user.toLowerCase() === username.toLowerCase())
-  );
-  setLoading(true);
-  setStatus(`Loading @${username}…`);
+  const height = z + 2 * half
+  const label = shown.map(([name, count]) => `${name}: ${count}`).join(", ")
+  $("tower").replaceChildren(
+    svg("svg", { viewBox: `-82 ${-(z + half - gap + 2)} 300 ${height}`, role: "img", "aria-label": label }, ...layers)
+  )
+}
 
+// ---------- Search ----------
+
+// On a phone the answer lands below the fold
+function reveal(section) {
+  if (section.getBoundingClientRect().top < innerHeight * 0.7) return
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches
+  section.scrollIntoView({ behavior: calm ? "auto" : "smooth" })
+}
+
+let latest = 0
+
+async function show(username, remember = true) {
+  const turn = ++latest
+  document.body.toggleAttribute("data-busy", true)
+  $("status").textContent = `Asking GitHub about ${username}`
   try {
-    const profile = await loadProfile(username);
-    renderProfile(profile);
-    setStatus(`Showing @${profile.username}. Type any other username above.`);
-    $("#username").value = "";
-    // Shareable link: ?u=<username>
-    history.replaceState(null, "", `?u=${encodeURIComponent(profile.username)}`);
-  } catch (err) {
-    const messages = {
-      404: `No GitHub user called @${username}.`,
-      403: "GitHub's hourly limit for anonymous requests was reached. Try again in a few minutes.",
-    };
-    setStatus(messages[err.status] || "Couldn't reach GitHub. Check your connection and try again.", true);
-    console.error(err);
+    const profile = await load(username)
+    if (turn !== latest) return // a newer search is on its way
+    render(profile)
+    $("status").textContent = ""
+    if (remember) {
+      history.replaceState(null, "", `?u=${encodeURIComponent(profile.username)}`)
+      reveal($("profile"))
+    }
+  } catch (error) {
+    if (turn !== latest) return
+    $("status").textContent = error instanceof LookupError ? error.message : "GitHub did not answer. Check your connection."
   } finally {
-    setLoading(false);
+    if (turn === latest) document.body.toggleAttribute("data-busy", false)
   }
 }
 
-// Placeholder that types example usernames, so it is obvious what goes in the box.
-function typePlaceholder(input) {
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    input.placeholder = "any GitHub username";
-    return;
-  }
-  let word = 0;
-  let chars = 0;
-  let deleting = false;
-  const tick = () => {
-    const text = EXAMPLES[word];
-    chars += deleting ? -1 : 1;
-    input.placeholder = text.slice(0, chars);
-    let delay = deleting ? 45 : 95;
-    if (!deleting && chars === text.length) { deleting = true; delay = 1400; }
-    if (deleting && chars === 0) { deleting = false; word = (word + 1) % EXAMPLES.length; delay = 300; }
-    setTimeout(tick, delay);
-  };
-  tick();
-}
+$("search").addEventListener("submit", (event) => {
+  event.preventDefault()
+  show($("username").value.trim().replace(/^@/, ""))
+})
+for (const button of document.querySelectorAll("[data-user]"))
+  button.addEventListener("click", () => {
+    $("username").value = button.dataset.user
+    show(button.dataset.user)
+  })
 
-$("#search").addEventListener("submit", (event) => {
-  event.preventDefault();
-  show($("#username").value);
-});
+container.then((health) => {
+  $("version").textContent = health
+    ? `This page is served by commit ${health.version.slice(0, 7)}, in ${health.environment}.`
+    : "This demo is the same page, served as static files."
+})
 
-document.querySelectorAll(".chip").forEach((chip) =>
-  chip.addEventListener("click", () => show(chip.dataset.user))
-);
-
-typePlaceholder($("#username"));
-
-// Open with a profile already loaded: ?u=<username> or a default example.
-show(new URLSearchParams(location.search).get("u") || DEFAULT_USER);
+const asked = new URLSearchParams(location.search).get("u")
+if (asked) $("username").value = asked
+show(asked ?? DEFAULT_USER, false)
